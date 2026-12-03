@@ -570,7 +570,7 @@ end
 end
 
 Base.eltype(::Combinations{T}) where T=Vector{T}
-Base.IteratorSize(::Type{Combinations{T}}) where T=Base.SizeUnknown()
+Base.IteratorSize(::Type{Combinations{T}}) where T=Base.HasLength()
 Base.show(io::IO,x::Combinations)=print(io,"Combinations(",vcat(fill.(x.s,x.m)...),",",x.k,")")
 
 @inline function Base.iterate(S::Combinations,v)
@@ -731,9 +731,10 @@ Permutations(n::Int)=Permutations(1:n)
 Base.show(io::IO,x::Permutations)=print(io,"Permutations(",x.v,")")
 
 function Base.length(p::Permutations)
-  cnt=factorial(length(p.v))
+  safe_factorial(n)=n<21 ? factorial(n) : factorial(big(n))
+  cnt=safe_factorial(length(p.v))
   for (_,c) in Tally_sorted(p.v)
-    cnt=div(cnt,factorial(c))
+    cnt=div(cnt,safe_factorial(c))
   end
   cnt
 end
@@ -823,7 +824,8 @@ arrangements(mset)=collect(Arrangements(mset))
 
 # narrangements from the decreasing list of multiplicities tt
 function narr(tt,k::Int)::Union{Int,BigInt}
-  if k<=0 return 1 end
+  if k<0 return 0 end
+  if k==0 return 1 end
   n=sum(tt)
   if n>20 n=big(n);tt=big.(tt) end
   if k>n 0
@@ -913,7 +915,8 @@ Base.IteratorSize(::Type{PartitionsK})=Base.SizeUnknown()
 Base.show(io::IO,x::PartitionsK)=print(io,"Partitions(",x.n,",",x.k,")")
 
 function Base.iterate(s::PartitionsK)
-  if s.k>s.n || s.k<=0 return nothing end
+  if s.k<0 || s.k>s.n return nothing end
+  if s.k==0 return s.n==0 ? (Int[],Int[]) : nothing end
   q,r=divrem(s.n,s.k)
   v=fill(q,s.k)
   for i in 1:r v[i]=q+1 end
@@ -990,6 +993,7 @@ partitions(n::Integer,k::Integer)=collect(Partitions(n,k))
 
 @doc (@doc partitions) npartitions
 function npartitions(n)
+  if n<0 return 0 end
   s=one(n)
   p=fill(s,n+1)
   for m in 1:n
@@ -1494,11 +1498,15 @@ Compositions(n,k;min=one(n))=Compositions(n,k,min)
 Base.eltype(::Type{Compositions{T}}) where T=Vector{T}
 
 function Base.length(c::Compositions)
+  if c.k<0 return 0 end
+  if c.k==0 return c.n==0 ? 1 : 0 end
   t=c.n+c.k-1-c.k*c.min
   t<0 ? 0 : binomial(t,c.k-1)
 end
 
 function Base.iterate(c::Compositions)
+  if c.k<0 || (c.k==0 && c.n!=0) return nothing end
+  if c.k==0 return (typeof(c.min)[],typeof(c.min)[]) end
   s=c.n-c.k*c.min
   if s<0 return nothing end
   u=fill(c.min,c.k);u[end]=s+c.min
@@ -1515,7 +1523,7 @@ end
   end
 end
 
-Compositions(n::T;min=one(n)) where T<:Integer=(c for k in 1:div(n,min) for c in Compositions(n,k;min))
+Compositions(n::T;min=one(n)) where T<:Integer=(c for k in 0:div(n,min) for c in Compositions(n,k;min))
 
 """
 `compositions(n[,k];min=1)`, `ncompositions(n[,k];min=1)`
@@ -1577,7 +1585,7 @@ compositions(n::T;min=one(n)) where T<:Integer=collect(Compositions(n;min))
 ncompositions(n,k;min=one(n))=length(Compositions(n,k;min))
 
 ncompositions(n;min=1)=min==1 ? (n==0 ? 1 : 2^(n-1)) :
-  sum(k->ncompositions(n,k;min),1:div(n,min))
+  sum(k->ncompositions(n,k;min),0:div(n,min))
 
 @doc (@doc compositions) ncompositions
 #------------------------ multisets ---------------------------------
@@ -1620,6 +1628,8 @@ julia> multisets(1:4,3)
 """
 function multisets(A,i)
   if isempty(A) return Vector{eltype(A)}[] end
+  if i<0 return Vector{eltype(A)}[] end
+  if isempty(A) return i==0 ? [eltype(A)[]] : Vector{eltype(A)}[] end
   res=[Vector{eltype(A)}(undef,i)]
   multisets(res,A,i,1)
   res
@@ -2096,7 +2106,9 @@ julia> primitiveroot(23)
 ```
 """
 function primitiveroot(m::Integer)
-  if m==2 return 1
+  if m<=0 throw(ArgumentError("m must be positive"))
+  elseif m==1 return nothing
+  elseif m==2 return 1
   elseif m==4 return 3
   end
   f=factor(m)
@@ -2105,8 +2117,9 @@ function primitiveroot(m::Integer)
   if nf>1 && (!(2 in keys(f)) || f[2]>1) return nothing end
   if nf==1 && (2 in keys(f)) && f[2]>2 return nothing end
   p=totient(m) # the Euler φ
+  pd=keys(factor(p))
   1+findfirst(x->powermod(x,p,m)==1 &&
-     all(d->powermod(x,div(p,d),m)!=1,keys(factor(p))),2:m-1)::Int
+     all(d->powermod(x,div(p,d),m)!=1,pd),2:m-1)::Int
 end
 
 """
