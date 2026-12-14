@@ -677,17 +677,21 @@ function ncombinations2(mul,k)
 # sum(i->ncombinations2((@view mul[2:end]),k-i),0:min(mul[1],k)) # allocates
 end
 
-#--------------------- permutations -------------------
+#--------------------- permutations -------------------------------
 """
-`permutations(v::AbstractVector)`, `permutations(n::Int)`, `npermutations`
+`permutations(v::AbstractVector)`, `permutations(n::Int)`, 
+`npermutations(v::AbstractVector)`, `npermutations(n::Int)`, 
+`Permutations(v::AbstractVector)`, `Permutations(n::Int)` 
 
-in  the first  form, the  elements of  `v` must  be sortable.  The function
-returns  in lexicographic  order the  distinct permutations  of the  set or
-multiset `v`.  This   is  the  same   as  `arrangements(v,length(v))`.
+in the first form, the elements of the multiset `v` (a collection with some
+possible   repetitions)  must   be  sortable.   The  function   returns  in
+lexicographic  order the distinct permutations of  `v`. This is the same as
+`arrangements(v,length(v))`.
 
 The second form is the same as `permutations(1:n)`.
 
-`permutations` is implemented by an iterator `Permutations`.
+`permutations` is implemented by an iterator `Permutations` which allows to
+eneumerate the permutations of a large set.
 
 `npermutations` counts the permutations (fast) without computing them.
 
@@ -767,16 +771,18 @@ end
 Arrangements(mset,k)=(w for v in Combinations(mset,k)
                         for w in Permutations(v;check=false))
 
-Arrangements(mset::AbstractVector)=(w for k in 0:length(mset)
-                                      for w in Arrangements(mset,k))
+Arrangements(mset::AbstractVector)=
+  Iterators.flatten(Arrangements(mset,k) for k in 0:length(mset))
 
 """
-`arrangements(mset[,k])`, `narrangements(mset[,k])`
+`arrangements(mset[,k])`, `narrangements(mset[,k])`, `Arrangements(mset[,k])`
 
-`arrangements`  returns  the  arrangements  of  the  multiset `mset` (a not
-necessarily  sorted  collection  with  possible  repetitions).  If a second
-argument   `k`  is  given,  it  returns  arrangements  with  `k`  elements.
-`narrangements` returns (faster) the number of arrangements.
+  - `arrangements`  returns  the  arrangements  of  the  multiset `mset` (a
+    collection  with  possible  repetitions).  If  a second argument `k` is
+    given, it returns arrangements with `k` elements.
+  - `narrangements` returns (faster) the number of arrangements.
+  - `Arrangements` is an iterator by which `arrangements` are implemented which
+    can enumerate the arrangements of a large multiset.
 
 An *arrangement* of `mset` with `k` elements is a subsequence of length `k`
 taken in arbitrary order, representated as a `Vector`. When
@@ -814,9 +820,14 @@ julia> String.(arrangements("settle",2))
  "st"
  "ts"
  "tt"
+
+julia> collect(Arrangements("settle",1))
+4-element Vector{Vector{Char}}:
+ ['e']
+ ['l']
+ ['s']
+ ['t']
 ```
-The  arrangements are implemented  by an iterator  `Arrangements` which can
-enumerate the arrangements of a large multiset.
 """
 arrangements(mset,k)=collect(Arrangements(mset,k))
 
@@ -938,11 +949,13 @@ end
 end
 
 """
-`partitions(n::Integer[,k])`, `npartitions(n::Integer[,k])`
+`partitions(n::Integer[,k])`, `npartitions(n::Integer[,k])`, `Partitions(n::Integer[,k])`
 
-`partitions`  returns in lexicographic order the partitions of the positive
-integer  `n` (in `k` parts if `k` is given). `npartitions` returns (faster)
-the number of partitions.
+  - `partitions`  returns in lexicographic order the partitions of the positive
+    integer  `n` (in `k` parts if `k` is given). 
+  - `npartitions` returns (fast) the number of partitions.
+  - `Partitions(n[,k])` is an iterator by which `partitions` is implemented,
+    which can be used to enumerate the partitions of a large number.
 
 There are approximately `exp(π√(2n/3))/(4√3 n)` partitions of `n`.
 
@@ -981,10 +994,13 @@ julia> partitions(7,3)
  [3, 3, 1]
  [4, 2, 1]
  [5, 1, 1]
-```
 
-The  partitions are implemented by an iterator `Partitions(n[,k])`
-which can be used to enumerate the partitions of a large number.
+julia> for p in Partitions(7,3) println(reverse(p)) end
+[2, 2, 3]
+[1, 3, 3]
+[1, 2, 4]
+[1, 1, 5]
+```
 """
 partitions(n::Integer)=collect(Partitions(n))
 partitions(n::Integer,k::Integer)=collect(Partitions(n,k))
@@ -1022,6 +1038,7 @@ function npartitions(n,k)
   p[n-k+1]
 end
 
+#-------------------------- partitions with restricted parts ----------------
 """
 `partitions(n::Integer,set::AbstractVector[,k])`, `npartitions(n::Integer,set::AbstractVector[,k])`
 
@@ -1133,11 +1150,190 @@ function npartitions(n::Integer,set::AbstractVector,m,k,part,i)
   parts
 end
 
-"""
-`partitions(set::AbstractVector[,k])`, `npartitions(set::AbstractVector[,k])`
+#--------------------------- partitions of a set ------------------------------
+#
+# iterator for partitions(::AbstractVector[,::Int])
+struct PartitionsSet{V<:AbstractVector,M} # M true: multisets
+  set::V
+  k::Int
+  function PartitionsSet(set::AbstractVector,k)
+    if allunique(set) return new{typeof(set),false}(set,k) end
+    sorted=sort(set)
+    new{typeof(sorted),true}(sorted,k)
+  end
+end
 
-the  list of all unordered partitions (in `k` multisets if `k` is given) of
-the multiset `set`. A multiset is a collection with possibly repetitions.
+Base.eltype(::Type{PartitionsSet{V,M}}) where {V,M}=Vector{Vector{eltype(V)}}
+Base.IteratorSize(::Type{PartitionsSet{V,false}}) where V=Base.HasLength()
+Base.IteratorSize(::Type{PartitionsSet{V,true}}) where V=Base.SizeUnknown()
+Base.length(s::PartitionsSet{V,false}) where V=npartitions(s.set,s.k)
+Base.show(io::IO,s::PartitionsSet)=print(io,"PartitionsSet(",s.set,",",s.k,")")
+
+function partitionsset_state(s::PartitionsSet)
+  n=length(s.set);k=s.k
+  if k<0 || k>n || (n>0 && k==0) return nothing end
+  if n==0 return k==0 ? Int[] : nothing end
+  a=fill(1,n)
+  for i in 2:k a[n-k+i]=i end
+  a
+end
+
+@inline function partitionsset_partition(s::PartitionsSet,a,counts)
+  k=s.k;T=eltype(s.set)
+  fill!(counts,0)
+  @inbounds for b in a counts[b]+=1 end
+  res=Vector{Vector{T}}(undef,k)
+  for i in 1:k res[i]=Vector{T}(undef,counts[i]) end
+  fill!(counts,0)
+  @inbounds for i in eachindex(a)
+    b=a[i]
+    counts[b]+=1
+    res[b][counts[b]]=s.set[i]
+  end
+  res
+end
+ 
+function Base.iterate(s::PartitionsSet{V,false}) where V
+  a=partitionsset_state(s)
+  if isnothing(a) return nothing end
+  counts=zeros(Int,s.k)
+  partitionsset_partition(s,a,counts),(a,counts)
+end
+
+@inline function partitionsset_next!(a,n,k)
+  if k==1 || k==n return false end
+  prefixmax=maximum(@view a[1:n-1])
+  if prefixmax==k
+    # We are adding a[n] to the blocks of a partition into k blocks.
+    if a[n]<k
+      a[n]+=1
+      return true
+    end
+    if partitionsset_next!(a,n-1,k)
+      a[n]=1
+      return true
+    end
+    return false
+  end
+  # We are finishing a partition into k-1 blocks by adding a new block.
+  if partitionsset_next!(a,n-1,k-1)
+    a[n]=k
+    return true
+  end
+  # The (k-1)-block prefixes are exhausted. Start the k-block prefixes.
+  for i in 1:n-1 a[i]=1 end
+  for i in 2:k a[n-k+i-1]=i end
+  a[n]=1
+  true
+end
+
+function Base.iterate(s::PartitionsSet{V,false},state) where V
+  a,counts=state
+  if !partitionsset_next!(a,length(a),s.k) return nothing end
+  partitionsset_partition(s,a,counts),state
+end
+
+mutable struct PartitionsMSetFrame{T}
+  remaining::Vector{T}
+  sizes::Vector{Int}
+  index::Int
+  previous::Vector{T}
+  choices::Union{Nothing,Combinations{T}}
+  choice_state::Vector{Int}
+  choice::Vector{T}
+  started::Bool
+end
+
+function PartitionsMSetFrame(remaining::Vector{T},sizes,index,previous=T[]) where T
+  choices=length(remaining)==sizes[index] ? nothing :
+    Combinations(remaining,sizes[index])
+  PartitionsMSetFrame{T}(remaining,sizes,index,previous,choices,Int[],T[],false)
+end
+
+mutable struct PartitionsMSetState{T}
+  sizeiterator::PartitionsK
+  sizes::Vector{Int}
+  size_state::Vector{Int}
+  frames::Vector{PartitionsMSetFrame{T}}
+  done::Bool
+end
+
+# Blocks are emitted directly. Equal-sized blocks are nondecreasing, which
+# avoids duplicates without recording a hash of every result.
+function partitionmset_next(s::PartitionsSet{Vector{T},true},state) where T
+  if state.done return nothing end
+  while true
+    if isempty(state.frames)
+      next=iterate(state.sizeiterator,state.size_state)
+      if isnothing(next)
+        state.done=true
+        return nothing
+      end
+      state.sizes,state.size_state=next
+      push!(state.frames,PartitionsMSetFrame(copy(s.set),state.sizes,1))
+      continue
+    end
+    frame=last(state.frames)
+    if !frame.started
+      frame.started=true
+      if isnothing(frame.choices)
+        if frame.remaining>=frame.previous
+          frame.choice=frame.remaining
+          frame.choice_state=[-1]
+          return [f.choice for f in state.frames],state
+        end
+        pop!(state.frames)
+        continue
+      end
+    end
+    next=isempty(frame.choice_state) ? iterate(frame.choices) :
+      frame.choice_state==[-1] ? nothing :
+      iterate(frame.choices,frame.choice_state)
+    if isnothing(next)
+      pop!(state.frames)
+      continue
+    end
+    frame.choice,frame.choice_state=next
+    if frame.choice<frame.previous continue end
+    if length(state.frames)==s.k
+      return [f.choice for f in state.frames],state
+    end
+    remaining=msetdiff(frame.remaining,frame.choice)
+    previous=state.sizes[frame.index+1]==state.sizes[frame.index] ?
+      frame.choice : T[]
+    push!(state.frames,PartitionsMSetFrame(remaining,state.sizes,
+      frame.index+1,previous))
+  end
+end
+
+function Base.iterate(s::PartitionsSet{Vector{T},true}) where T
+  n=length(s.set);k=s.k
+  if k<0 || k>n || (n>0 && k==0) return nothing end
+  sizeiterator=Partitions(n,k)
+  sizes,size_state=iterate(sizeiterator)
+  state=PartitionsMSetState{T}(sizeiterator,sizes,size_state,
+    PartitionsMSetFrame{T}[],n==0)
+  if n==0 return Vector{T}[],state end
+  push!(state.frames,PartitionsMSetFrame(copy(s.set),sizes,1))
+  partitionmset_next(s,state)
+end
+
+function Base.iterate(s::PartitionsSet{Vector{T},true},state) where T
+  partitionmset_next(s,state)
+end
+
+Partitions(set::AbstractVector,k)=PartitionsSet(set,k)
+
+Partitions(s::AbstractVector)=
+   Iterators.flatten(Partitions(s,k) for k in 1:length(s))
+
+"""
+`partitions(set::AbstractVector[,k])`, `npartitions(set::AbstractVector[,k])`,
+`Partitions(set::AbstractVector[,k])`
+
+`partitions` returns the list of all unordered partitions (in `k` multisets
+if  `k` is given)  of the multiset  `set`. A multiset  is a collection with
+possibly repetitions.
 
 An  unordered partition of a multiset is a collection of sub-multisets such
 that their union with multiplicities gives back `set`.
@@ -1145,8 +1341,12 @@ that their union with multiplicities gives back `set`.
 If  `set`  has  repetitions  (that  is,  `allunique(set)==false`)  then the
 elements of `set` must be sortable.
 
-If  `set` has no  repetitions `npartitions` returns  (faster) the number of
-unordered partitions (otherwise it returns a wrong result).
+If  `set` has no  repetitions `npartitions` returns  (fast) the number of
+unordered partitions (otherwise it returns an error).
+
+`Partitions` is an iterator on unordered partitions of a multiset by which 
+`partitions` is implemented.
+
 ```julia-repl
 julia> npartitions(1:3)
 5
@@ -1180,74 +1380,13 @@ julia> partitions([1,1,2,2],2)
  [[1, 2, 2], [1]]
 ```
 """
-function partitions(set::AbstractVector,k)
-  if !allunique(set) return partitionsmset(set,k) end
-  res=Vector{Vector{eltype(set)}}[]
-  if k>length(set) return res end
-  if k==1 return [[collect(set)]] end
-  if k==length(set) return [map(x->[x],set)] end
-  for p in partitions(set[1:end-1],k-1) push!(res,vcat(p,[[set[end]]])) end
-  for p in partitions(set[1:end-1],k)
-    for i in eachindex(p)
-      u=copy(p)
-      u[i]=push!(copy(u[i]),set[end])
-      push!(res,u)
-    end
-  end
-  res
-end
+partitions(set::AbstractVector,k)=collect(Partitions(set,k))
 
-function partitions(set::AbstractVector)
-  vcat((partitions(set,i) for i in eachindex(set))...)
-end
+partitions(set::AbstractVector)=collect(Partitions(set))
 
-# benchmark with `unique!(sort!.(partitions(mset[,k])))`
-function partitionsmset(mset::AbstractVector,k::Int)
-  mset=sort(mset)
-  [q  for p in Partitions(length(mset),k) 
-      for q in partitionsmset(mset,p)]
-end
-
-# partition mset in parts of lengths given by partition p of length(mset)
-function partitionsmset(mset::AbstractVector,p::AbstractVector{Int})
-  res=Vector{Vector{eltype(mset)}}[]
-  part=p[1];i=1
-  while true
-    i=i+1
-    if i>length(p) || p[i]!=p[1] break end
-  end
-  mult=i-1;p=@view p[i:end]
-  if isempty(p) append!(res,partitionsmseteq(mset,part,empty(mset)))
-  else
-    for m in Combinations(mset,part*mult)
-      res1=partitionsmseteq(m,part,empty(mset)) # everybody >emptyset
-      res2=partitionsmset(msetdiff(mset,m),p)
-      for i in res1, j in res2 push!(res,vcat(i,j)) end
-    end
-  end
-  res
-end
-
-# partition mset in parts all of length m (length(mset) multiple of m)
-function partitionsmseteq(mset::AbstractVector,m::Int,ge)
-  if length(mset)==m 
-    if mset>=ge return [[mset]]
-    else return Vector{typeof(mset)}[]
-    end
-  elseif m==1 return [map(x->[x],mset)]
-  end
-  res=Vector{typeof(mset)}[]
-  for c in Combinations(mset,m)
-    if c<ge continue end
-    for i in partitionsmseteq(msetdiff(mset,c),m,c)
-      push!(res,pushfirst!(i,c))
-    end
-  end
-  res
-end
-  
 #julia> @btime partitions(1:4)
-#  4.096 μs (243 allocations: 9.09 KiB)
+#  4.096 μs (243 allocations: 9.09 KiB) old
+#  1.573 μs (140 allocations: 5.42 KiB) after iterator
 
 """
 `stirling1(n,k)`
@@ -1348,7 +1487,10 @@ function stirling2( n, k )
   div(sti,fib)
 end
 
-npartitions(set::AbstractVector,k)=stirling2(length(set),k)
+function npartitions(set::AbstractVector,k)
+  if !allunique(set) error("not implemented for multisets") end
+  stirling2(length(set),k)
+end
 
 """
 'bell(n)'
@@ -1387,7 +1529,10 @@ function bell(n)
 end
 #@test bell(30)==bell(big(30))
 
-npartitions(set::AbstractVector)=bell(length(set))
+function npartitions(set::AbstractVector)
+  if !allunique(set) error("not implemented for multisets") end
+  bell(length(set))
+end
 
 #------------------------ partition tuples ---------------------------
 # add to list partitions_tuples(n,r) using l[i] list of partitions of i
