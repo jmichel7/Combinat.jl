@@ -1772,9 +1772,8 @@ julia> multisets(1:4,3)
 ```
 """
 function multisets(A,i)
-  if isempty(A) return Vector{eltype(A)}[] end
-  if i<0 return Vector{eltype(A)}[] end
-  if isempty(A) return i==0 ? [eltype(A)[]] : Vector{eltype(A)}[] end
+  if isempty(A) && i>0 return Vector{eltype(A)}[] end
+  if i<0 error("integer argument should be nonnegative") end
   res=[Vector{eltype(A)}(undef,i)]
   multisets(res,A,i,1)
   res
